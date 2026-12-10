@@ -1,0 +1,123 @@
+name: Auto release
+
+# Fixes reach users without a manual publish: once a week, the draft ships as a
+# pre-release (HACS beta channel) when it changes the shipped component, then
+# becomes latest after a week with no issue activity. Feature and breaking
+# changes keep the manual beta process, and changes outside the component
+# (tests, CI, dev dependencies) never ship, since users would get the same zip.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Report the decisions without publishing or promoting
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-release
+
+env:
+  DRY_RUN: ${{ inputs.dry-run || 'false' }}
+  MARKER: "<!-- auto-release -->"
+
+jobs:
+  promote:
+    name: Promote a quiet pre-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: read
+    steps:
+      - name: Promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          read -r tag prerelease published < <(gh release list --exclude-drafts -L 1 \
+            --json tagName,isPrerelease,publishedAt \
+            --jq '.[] | "\(.tagName) \(.isPrerelease) \(.publishedAt)"')
+          if [ "$prerelease" != "true" ]; then
+            echo "No pre-release pending."; exit 0
+          fi
+          if ! gh release view "$tag" --json body --jq .body | grep -qF "$MARKER"; then
+            echo "$tag was published by hand: promoting it stays manual."; exit 0
+          fi
+          # Six days, so that a weekly run a few minutes early still counts.
+          age=$(( $(date +%s) - $(date -d "$published" +%s) ))
+          if [ "$age" -lt $(( 6 * 86400 )) ]; then
+            echo "$tag was published at $published, too recent."; exit 0
+          fi
+          active=$(gh issue list --state open \
+            --search "updated:>=$published -author:app/renovate" \
+            --json number --jq 'map("#\(.number)") | join(" ")')
+          if [ -n "$active" ]; then
+            echo "$tag stays a pre-release: open issues active since its publication: $active"; exit 0
+          fi
+          echo "Promoting $tag to latest."
+          if [ "$DRY_RUN" != "true" ]; then
+            gh release edit "$tag" --prerelease=false --latest
+          fi
+
+  publish:
+    name: Publish the draft as a pre-release
+    needs: promote
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Publish
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          read -r base prerelease < <(gh release list --exclude-drafts -L 1 \
+            --json tagName,isPrerelease --jq '.[] | "\(.tagName) \(.isPrerelease)"')
+          if [ "$prerelease" = "true" ] && [ "$DRY_RUN" != "true" ]; then
+            echo "$base is still a pre-release: new fixes wait for its promotion."; exit 0
+          fi
+          subjects=$(git log --format=%s "$base..HEAD" -- custom_components/)
+          if [ -z "$subjects" ]; then
+            echo "Nothing under custom_components/ changed since $base."; exit 0
+          fi
+          printf 'Changes to ship since %s:\n%s\n' "$base" "$subjects"
+          if grep -qE '^(feat(\(.+\))?!?|[a-z]+(\(.+\))?!):' <<<"$subjects"; then
+            echo "A feature or breaking change is included: publishing stays manual."; exit 0
+          fi
+          tag=$(gh release list -L 20 --json tagName,isDraft \
+            --jq 'map(select(.isDraft)) | first | .tagName // empty')
+          if [ -z "$tag" ]; then
+            echo "::error::No draft release to publish."; exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::The draft is named $tag, which already exists."; exit 1
+          fi
+          echo "Publishing $tag as a pre-release."
+          if [ "$DRY_RUN" = "true" ]; then exit 0; fi
+          gh release view "$tag" --json body --jq .body > notes.md
+          printf '\n%s\n' "$MARKER" >> notes.md
+          gh release edit "$tag" --draft=false --prerelease --latest=false \
+            --target "$GITHUB_SHA" --notes-file notes.md
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  # A release published with GITHUB_TOKEN does not trigger release.yml.
+  build:
+    name: Build
+    needs: publish
+    if: needs.publish.outputs.tag != ''
+    permissions:
+      contents: write
+    uses: $/.github/workflows/release.yml
+    with:
+      tag: ${{ needs.publish.outputs.tag }}

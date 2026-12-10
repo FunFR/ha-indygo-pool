@@ -32,7 +32,7 @@ Before committing, follow the QA Checklist (testing, linting, formatting) and Te
 
 ## 🚀 Getting a fix to a reporter
 
-After merge, publish the resulting draft release (see [CONTRIBUTING.md](CONTRIBUTING.md#-release-process)) as a **pre-release**, not latest — only promote once the reporter confirms the fix on their hardware.
+A merged fix ships as a pre-release with the next weekly auto release (see [CONTRIBUTING.md](CONTRIBUTING.md#-release-process)); run it by hand when the reporter is waiting. Point the reporter to the pre-release on their issue and keep it open until they confirm on their hardware: any open issue created or updated after the pre-release holds it back from latest until that issue is closed.
 
 ## 📚 References
 

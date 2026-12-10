@@ -123,7 +123,10 @@ scp -r custom_components/indygo_pool root@<HA_IP>:/config/custom_components/
 
 ## 🚀 Release Process
 
-Merges batch into one running draft ([Release Drafter](.github/workflows/release-drafter.yml)), published manually when ready:
+Merges batch into one running draft ([Release Drafter](.github/workflows/release-drafter.yml)). [Auto release](.github/workflows/auto-release.yml) runs every Monday:
 
-1. Publish the draft under [Releases](https://github.com/FunFR/ha-indygo-pool/releases). Defaults to **pre-release** (HACS beta channel) for a few days of testing.
-2. Edit the same release, uncheck "Set as a pre-release" to promote it to latest.
+- When the draft changes `custom_components/` with fixes only, it is published as a **pre-release** (HACS beta channel). Changes elsewhere (tests, CI, dev dependencies) do not ship: users would get the same zip.
+- An automatic pre-release becomes latest after a week, unless an open issue was created or updated since its publication: it then waits for that issue to be closed.
+- A draft with a `feat` or breaking (`!`) change stays manual: publish it as a pre-release under [Releases](https://github.com/FunFR/ha-indygo-pool/releases), then uncheck "Set as a pre-release" to promote it.
+
+Run the workflow by hand for an urgent fix; it defaults to a dry run that only reports its decisions.
