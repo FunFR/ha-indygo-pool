@@ -20,7 +20,7 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = [
-    "pytest-homeassistant-custom-component>=0.13.363",
+    "pytest-homeassistant>=2026.11.0",
     "pytest>=9.0.3",
     "ruff>=0.16.0",
     "mypy>=2.3.0",
@@ -59,11 +59,12 @@ warn_redundant_casts = true
 testpaths = ["tests"]
 norecursedirs = [".git", "testing_config"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]
 markers = [
     "integration: tests that require real API credentials",
 ]
-addopts = "-m 'not integration' --cov=custom_components.indygo_pool --cov-report=term-missing --cov-report=xml"
+addopts = "-p no:respx -m 'not integration' --cov=custom_components.indygo_pool --cov-report=term-missing --cov-report=xml"
 
 [tool.coverage.run]
 source = ["custom_components/indygo_pool"]
