@@ -34,18 +34,13 @@ except ImportError:
         pass
 
 
-# pytest-homeassistant-custom-component patches socket.getaddrinfo/gethostbyname
+# pytest-homeassistant patches socket.getaddrinfo/gethostbyname
 # before every test (unconditionally, with no fixture to opt back in) to block
 # accidental DNS resolution. Capture the pristine functions now, at collection
 # time, before that patch is ever applied, so integration tests can restore real
 # DNS resolution for the real MyIndygo hostname.
 _real_getaddrinfo = socket.getaddrinfo
 _real_gethostbyname = socket.gethostbyname
-
-
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
-    yield
 
 
 @pytest.fixture(autouse=True)
@@ -79,6 +74,3 @@ def allow_socket_fixture(request, monkeypatch):
             ["127.0.0.1", "localhost", "::1", "myindygo.com"],
             allow_unix_socket=True,
         )
-
-
-pytest_plugins = "pytest_homeassistant_custom_component"
