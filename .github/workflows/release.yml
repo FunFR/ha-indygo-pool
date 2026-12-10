@@ -4,30 +4,34 @@ on:
   release:
     types:
       - published
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
     name: Build and upload release asset
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Extract version from tag
-        id: version
-        env:
-          TAG: ${{ github.event.release.tag_name }}
-        run: |
-          VERSION="${TAG#v}"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
 
       - name: Inject version into manifest.json
         run: |
           cd custom_components/indygo_pool
-          jq --arg v "${{ steps.version.outputs.version }}" '.version = $v' manifest.json > manifest.tmp
+          jq --arg v "${TAG#v}" '.version = $v' manifest.json > manifest.tmp
           mv manifest.tmp manifest.json
 
       - name: Build zip
@@ -36,6 +40,7 @@ jobs:
           zip -r ../../indygo_pool.zip . -x '*.pyc' -x '__pycache__/*'
 
       - name: Upload zip to release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
-        with:
-          files: indygo_pool.zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" indygo_pool.zip --clobber
