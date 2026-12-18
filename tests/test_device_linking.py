@@ -47,7 +47,7 @@ async def test_module_device_links_to_pool_without_deprecation(
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
 
-    assert "deprecated `via_device`" not in caplog.text, caplog.text
+    assert "deprecated" not in caplog.text, caplog.text
 
     device_reg = dr.async_get(hass)
     pool_device = device_reg.async_get_device_by_identifier(

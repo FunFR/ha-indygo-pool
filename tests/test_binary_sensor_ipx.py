@@ -51,8 +51,8 @@ def test_ipx_binary_sensors(mock_coordinator):
     )
     assert shutter.is_on is False
     assert shutter.unique_id == "pool123_ipx123_shutterEntry"
-    assert shutter.device_info["name"] == "IPX Module"
-    assert shutter.device_info["via_device_id"] == "pool-device-id"
+    assert shutter.device_info.name == "IPX Module"
+    assert shutter.device_info.via_device_id == "pool-device-id"
 
     # Test Flow
     flow = IndygoPoolBinarySensor(mock_coordinator, desc_map["flowEntry"], "ipx123")
