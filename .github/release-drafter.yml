@@ -2,50 +2,28 @@ name-template: "v$RESOLVED_VERSION"
 tag-template: "v$RESOLVED_VERSION"
 prerelease: true
 
-autolabeler:
-  - label: "feature"
-    title:
-      - "/^feat(\\(.+\\))?:/i"
-  - label: "bug"
-    title:
-      - "/^fix(\\(.+\\))?:/i"
-  - label: "breaking"
-    title:
-      - "/^\\w+(\\(.+\\))?!:/i"
-  - label: "chore"
-    title:
-      - "/^(chore|docs|style|test|build)(\\(.+\\))?:/i"
-  - label: "ci"
-    title:
-      - "/^ci(\\(.+\\))?:/i"
-  - label: "refactor"
-    title:
-      - "/^(refactor|perf)(\\(.+\\))?:/i"
-  - label: "dependencies"
-    branch:
-      - "/^renovate\\//i"
-
+# Sorted on the conventional PR title, not on labels: labelling a pull request
+# needs pull_request_target, which GitHub blocks by default on public repositories.
 categories:
   - title: "💥 Breaking Changes"
-    labels:
-      - "breaking"
+    semver-increment: major
+    exclusive: true
+    when:
+      conventional:
+        breaking: true
   - title: "🚀 Features"
-    labels:
-      - "feature"
-      - "enhancement"
+    semver-increment: minor
+    when:
+      conventional:
+        type: "feat"
   - title: "🐛 Bug Fixes"
-    labels:
-      - "bug"
-      - "fix"
+    when:
+      conventional:
+        type: "fix"
   - title: "🧰 Maintenance"
-    labels:
-      - "chore"
-      - "ci"
-      - "dependencies"
-      - "refactor"
     collapse-after: 5
 
-change-template: "- $TITLE (#$NUMBER) @$AUTHOR"
+change-template: "- $CHANGE_TITLE ($CHANGE_REFERENCE) @$CHANGE_AUTHOR"
 change-title-escapes: '\<*_&'
 
 exclude-contributors:
@@ -54,24 +32,6 @@ exclude-contributors:
   - "github-actions"
   - "cursoragent"
 no-contributors-template: "_No external contributions in this release._"
-
-version-resolver:
-  major:
-    labels:
-      - "breaking"
-  minor:
-    labels:
-      - "feature"
-      - "enhancement"
-  patch:
-    labels:
-      - "bug"
-      - "fix"
-      - "chore"
-      - "ci"
-      - "dependencies"
-      - "refactor"
-  default: patch
 
 template: |
   ## What's Changed
