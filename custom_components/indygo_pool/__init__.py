@@ -7,7 +7,6 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
-from homeassistant.helpers.entity import DeviceInfo
 
 from .api import IndygoPoolApiClient
 from .const import CONF_EMAIL, CONF_PASSWORD, CONF_POOL_ID, DOMAIN, NAME, VERSION
@@ -48,12 +47,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         device_reg = dr.async_get(hass)
         pool_device = device_reg.async_get_or_create(
             config_entry_id=entry.entry_id,
-            **DeviceInfo(
-                identifiers={(DOMAIN, pool_id)},
-                name=f"{NAME} {pool_id[:8]}",
-                model=VERSION,
-                manufacturer=NAME,
-            ),
+            identifiers={(DOMAIN, pool_id)},
+            name=f"{NAME} {pool_id[:8]}",
+            model=VERSION,
+            manufacturer=NAME,
         )
         coordinator.pool_device_id = pool_device.id
 
