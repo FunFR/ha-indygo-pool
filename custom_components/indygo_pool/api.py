@@ -289,16 +289,79 @@ class IndygoPoolApiClient:
         data = await self._api_post("/api/getUserWithHisModules")
         return data.get("modules", [])
 
-    async def _fetch_module_programs(self, module_id: str) -> list[dict]:
-        """Fetch programs for a specific module."""
-        data = await self._api_post(
+    async def _fetch_module_with_programs(self, module_id: str) -> dict:
+        """Fetch a module document carrying its programs and outputs."""
+        return await self._api_post(
             "/api/getModuleWithHisPrograms", {"module": module_id}
         )
-        return data.get("programs", [])
+
+    async def _fetch_module_inputs(self, module_id: str) -> list[dict]:
+        """Fetch the inputs (wired sensors) of a specific module."""
+        return cast(
+            list[dict], await self._api_post("/api/getModuleInputs", {"id": module_id})
+        )
 
     async def _fetch_pool_status(self) -> dict:
-        """Fetch pool status via /api/getPoolStatus."""
-        return await self._api_post("/api/getPoolStatus", {"id": self._pool_id})
+        """Fetch pool status and the modules attached to the pool."""
+        return await self._api_post(
+            "/api/getPoolStatus",
+            {"id": self._pool_id, "attributesToPopulate": ["modules"]},
+        )
+
+    async def _complete_pool_only_module(self, module: dict) -> bool:
+        """Add the programs, outputs and inputs the pool's list leaves out.
+
+        Returns False when the account may not read the module: this must not
+        pass for invalid credentials and ask the user to sign in again.
+        """
+        module_id = str(module["id"])
+        try:
+            details = await self._fetch_module_with_programs(module_id)
+            module["inputs"] = await self._fetch_module_inputs(module_id)
+        except IndygoPoolApiClientAuthenticationError:
+            LOGGER.debug("Module %s is not readable by this account", module_id)
+            return False
+        module["programs"] = details.get("programs") or []
+        module["outputs"] = details.get("outputs") or []
+        return True
+
+    async def _attach_programs(self, module: dict) -> None:
+        """Attach its programs to a module listed by the user."""
+        if module_id := module.get("id"):
+            details = await self._fetch_module_with_programs(str(module_id))
+            if programs := details.get("programs"):
+                module["programs"] = programs
+
+    @staticmethod
+    def _module_kind(module: dict) -> str:
+        """Return the type without its variant: lr-pc-vs2 and lr-pc are alike."""
+        return "-".join(str(module.get("type", "")).split("-")[:2])
+
+    async def _collect_modules(
+        self, user_modules: list[dict], pool_modules: list[dict]
+    ) -> list[dict]:
+        """Return the detailed modules of the pool.
+
+        The user's list may hold the gateway only, or the modules of several
+        pools. Commands are addressed to the first gateway and Pool Command
+        found, so a module of the same kind as one of the pool's is left out.
+        """
+        user_ids = {m.get("id") for m in user_modules}
+        pool_ids = {m["id"] for m in pool_modules}
+        pool_kinds = {self._module_kind(m) for m in pool_modules}
+
+        modules = [
+            m
+            for m in user_modules
+            if m.get("id") in pool_ids or self._module_kind(m) not in pool_kinds
+        ]
+        await asyncio.gather(*[self._attach_programs(m) for m in modules])
+
+        pool_only = [m for m in pool_modules if m["id"] not in user_ids]
+        readable = await asyncio.gather(
+            *[self._complete_pool_only_module(m) for m in pool_only]
+        )
+        return modules + [m for m, ok in zip(pool_only, readable, strict=True) if ok]
 
     async def _fetch_device_status(self) -> dict:
         """Fetch live device status via /v1/module (pump circuits, sensorState).
@@ -345,26 +408,23 @@ class IndygoPoolApiClient:
 
     async def async_get_data(self) -> IndygoPoolData:
         """Get data from the API."""
-        # 1. Fetch modules metadata (needed for hardware IDs and programs)
-        modules = await self._fetch_modules_metadata()
-
-        # 2. Resolve hardware identifiers once
-        await self._resolve_hardware_ids(modules)
-
-        # 3. Enrich modules with their programs (concurrent)
-        async def _attach_programs(mod: dict) -> None:
-            mod_id = mod.get("id")
-            if mod_id:
-                programs = await self._fetch_module_programs(str(mod_id))
-                if programs:
-                    mod["programs"] = programs
-
-        await asyncio.gather(*[_attach_programs(m) for m in modules])
-
-        # 4. Fetch pool status (works for all hardware)
+        # 1. Fetch pool status (works for all hardware)
         status_data = await self._fetch_pool_status()
 
-        # 4b. Merge pump circuit data from device endpoint when available.
+        # 2. Fetch modules metadata (needed for hardware IDs and programs)
+        modules = await self._collect_modules(
+            await self._fetch_modules_metadata(),
+            [
+                module
+                for module in status_data.get("modules") or []
+                if isinstance(module, dict) and module.get("id")
+            ],
+        )
+
+        # 3. Resolve hardware identifiers once
+        await self._resolve_hardware_ids(modules)
+
+        # 4. Merge pump circuit data from device endpoint when available.
         # Some hardware returns 408 — skip gracefully in that case. Sensor-only
         # hardware has no pool_address/device_short_id to query at all.
         if self._pool_address and self._device_short_id:

@@ -35,6 +35,7 @@ _NOISE_KEYS = frozenset(
         "dailyWeatherForecast",
         "daylyWeatherForecast",
         "hourlyWeatherForecast",
+        "weatherForecast",
         "weeklyWeatherForecast",
     }
 )
