@@ -212,7 +212,10 @@ async def test_async_setup_entry(mock_coordinator):
 
 
 @pytest.mark.asyncio
-async def test_online_sensor_only_for_directly_connected_modules(mock_coordinator):
+@pytest.mark.parametrize("seen_at", ["2026-12-20T17:05:23.548Z", None])
+async def test_online_sensor_only_for_directly_connected_modules(
+    mock_coordinator, seen_at
+):
     """Radio modules always report isOnline False, even while communicating (#382)."""
     mock_entry = MagicMock()
     mock_hass = MagicMock()
@@ -222,7 +225,7 @@ async def test_online_sensor_only_for_directly_connected_modules(mock_coordinato
             id="gateway",
             name="Gateway",
             type="lr-mb-10",
-            raw_data={"isOnline": True, "seenAt": "2026-12-20T17:05:23.548Z"},
+            raw_data={"isOnline": seen_at is not None, "seenAt": seen_at},
         ),
         "pool_command": IndygoModuleData(
             id="pool_command",

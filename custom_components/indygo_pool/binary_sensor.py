@@ -133,7 +133,7 @@ async def async_setup_entry(
     for module_id, module in coordinator.data.modules.items():
         # The cloud tracks isOnline only for modules connected to it directly,
         # which carry seenAt. Radio modules stay False even while communicating.
-        if "isOnline" in module.raw_data and module.raw_data.get("seenAt"):
+        if "isOnline" in module.raw_data and "seenAt" in module.raw_data:
             entities.append(
                 IndygoPoolBinarySensor(
                     coordinator=coordinator,
