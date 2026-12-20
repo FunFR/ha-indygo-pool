@@ -193,7 +193,6 @@ async def test_async_setup_entry(mock_coordinator):
             type="ipx",
             pool_status={"0": IndygoSensorData(key="0", value=0.0)},
             raw_data={
-                "isOnline": True,
                 "ipxData": {"deviceState": {"shutterEntry": 1.0}},
             },
         )
@@ -207,10 +206,51 @@ async def test_async_setup_entry(mock_coordinator):
 
     keys_added = [(e.entity_description.key, e._module_id) for e in entities]
 
-    assert ("isOnline", "mod1") in keys_added
     assert ("shutterEntry", "mod1") in keys_added
     assert ("0", "mod1") in keys_added
     assert ("0", None) in keys_added
+
+
+@pytest.mark.asyncio
+async def test_online_sensor_only_for_directly_connected_modules(mock_coordinator):
+    """Radio modules always report isOnline False, even while communicating (#382)."""
+    mock_entry = MagicMock()
+    mock_hass = MagicMock()
+    mock_hass.data = {"indygo_pool": {mock_entry.entry_id: mock_coordinator}}
+    mock_coordinator.data.modules = {
+        "gateway": IndygoModuleData(
+            id="gateway",
+            name="Gateway",
+            type="lr-mb-10",
+            raw_data={"isOnline": True, "seenAt": "2026-12-20T17:05:23.548Z"},
+        ),
+        "pool_command": IndygoModuleData(
+            id="pool_command",
+            name="Pool Command",
+            type="lr-pc",
+            raw_data={
+                "isOnline": False,
+                "lastRadioCommunication": "2026-12-20T17:04:18.000Z",
+            },
+        ),
+        "electrolyser": IndygoModuleData(
+            id="electrolyser",
+            name="Electrolyser",
+            type="ipx",
+            raw_data={
+                "isOnline": False,
+                "lastIpxCommunication": "2026-12-20T17:04:18.000Z",
+            },
+        ),
+    }
+
+    async_add_entities = MagicMock()
+    await async_setup_entry(mock_hass, mock_entry, async_add_entities)
+
+    entities = async_add_entities.call_args[0][0]
+    assert [
+        e._module_id for e in entities if e.entity_description.key == "isOnline"
+    ] == ["gateway"]
 
 
 @pytest.mark.asyncio
