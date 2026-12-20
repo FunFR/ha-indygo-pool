@@ -64,6 +64,7 @@ async def test_diagnostics_full(hass):
             "pool": [{"index": 0, "value": 1}],
             # Must be dropped (noise)
             "addressWeather": {"cityName": "TestCity"},
+            "weatherForecast": {"0": {"Date": "2026-01-01"}},
             # Unknown future field — must pass through unchanged
             "futureUnknownField": "some_value",
         },
@@ -90,6 +91,7 @@ async def test_diagnostics_full(hass):
             "vs2CustomField": "vs2value",
             # Noise — must be dropped
             "addressWeather": {"cityName": "TestCity"},
+            "weatherForecast": {"0": {"Date": "2026-01-01"}},
             # Raw inputs/outputs for hardware discovery
             "inputs": [
                 {
@@ -177,6 +179,7 @@ async def test_diagnostics_full(hass):
 
     # Noise dropped
     assert "addressWeather" not in lrpc
+    assert "weatherForecast" not in lrpc
 
     # Computed metadata present
     assert "temperature" in lrpc["sensors"]

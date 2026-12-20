@@ -9,7 +9,7 @@ import pytest
 from dotenv import load_dotenv
 
 try:
-    from aioresponses import aioresponses
+    from aioresponses import CallbackResult, aioresponses
 except ImportError:
     aioresponses = None
 
@@ -24,6 +24,7 @@ from custom_components.indygo_pool.api import (
     IndygoPoolApiClientError,
 )
 from custom_components.indygo_pool.models import IndygoModuleData, IndygoPoolData
+from custom_components.indygo_pool.parser import INPUT_SENSOR_TYPE_PH
 
 load_dotenv()
 
@@ -824,6 +825,171 @@ async def test_get_data_missing_hardware_ids_falls_back_to_sensor_only():
             assert client._device_short_id is None
             assert client._relay_id is None
             assert data.sensors["temperature"].value == TEST_SENSOR_ONLY_TEMP
+
+
+POOL_LR_PC, POOL_GATEWAY = MODULES_RESPONSE["modules"]
+POOL_IPX = {"id": "ipx_1", "type": "ipx", "name": "IPX", "ipxRelay": "ABC"}
+OTHER_GATEWAY = {"id": "gw_2", "type": "lr-mb-10", "serialNumber": "other_pool"}
+OTHER_LR_PC = {"id": "mod_2", "type": "lr-pc-vs2", "name": "Pump-XYZ"}
+
+
+def _mock_module_lists(
+    m, user: list, pool: list, inputs_response: dict | None = None
+) -> None:
+    """Mock an account whose user and pool do not list the same modules."""
+    outputs = {
+        TEST_MODULE_ID: [{"index": 1, "name": "Spotlight"}],
+        "ipx_1": [{"ipxData": {}}, {"ipxData": {"electrolyzerMode": 2}}],
+    }
+
+    def pool_status(url, **kwargs):
+        populated = "modules" in kwargs["json"].get("attributesToPopulate", [])
+        payload = {"temperature": {"value": TEST_SENSOR_ONLY_TEMP}}
+        return CallbackResult(
+            payload=payload | ({"modules": pool} if populated else {})
+        )
+
+    def module_details(url, **kwargs):
+        module_id = kwargs["json"]["module"]
+        return CallbackResult(
+            payload={"programs": [], "outputs": outputs.get(module_id, [])}
+        )
+
+    m.post(f"{BASE_URL}/oauth2/token", payload=TOKEN_RESPONSE, repeat=True)
+    m.post(f"{BASE_URL}/api/getUserWithHisModules", payload={"modules": user})
+    m.post(f"{BASE_URL}/api/getPoolStatus", callback=pool_status)
+    m.post(
+        f"{BASE_URL}/api/getModuleWithHisPrograms",
+        callback=module_details,
+        repeat=True,
+    )
+    m.post(
+        f"{BASE_URL}/api/getModuleInputs",
+        repeat=True,
+        **(inputs_response or {"payload": []}),
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_data_completes_modules_listed_by_the_pool_only():
+    """Modules missing from the user's list are read from the pool (#382)."""
+    if aioresponses is None:
+        pytest.skip("aioresponses not installed")
+
+    ph_input = {"type": INPUT_SENSOR_TYPE_PH, "lastValue": {"value": 7.2}}
+    with aioresponses() as m:
+        _mock_module_lists(
+            m,
+            user=[POOL_GATEWAY],
+            pool=[POOL_GATEWAY, POOL_LR_PC, POOL_IPX],
+            inputs_response={"payload": [ph_input]},
+        )
+
+        async with aiohttp.ClientSession() as session:
+            client = _make_client(session)
+            data = await client.async_get_data()
+
+        inputs_calls = m.requests[("POST", URL(f"{BASE_URL}/api/getModuleInputs"))]
+
+    assert list(data.modules) == ["gw_1", TEST_MODULE_ID, "ipx_1"]
+    assert client._pool_address == TEST_POOL_ADDRESS
+    assert client._device_short_id == "ABC"
+    assert data.modules[TEST_MODULE_ID].raw_data["outputs"][0]["name"] == "Spotlight"
+    assert data.modules["ipx_1"].electrolyser_output is not None
+    assert data.modules["ipx_1"].sensors["ph"].value == ph_input["lastValue"]["value"]
+    assert [call.kwargs["json"] for call in inputs_calls] == [
+        {"id": TEST_MODULE_ID},
+        {"id": "ipx_1"},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("user", "pool", "expected_modules"),
+    [
+        pytest.param(
+            [OTHER_GATEWAY, OTHER_LR_PC, POOL_GATEWAY],
+            [POOL_GATEWAY, POOL_LR_PC],
+            {"gw_1", TEST_MODULE_ID},
+            id="other-pool-listed-first",
+        ),
+        pytest.param(
+            [OTHER_GATEWAY, OTHER_LR_PC, POOL_GATEWAY, POOL_LR_PC],
+            [POOL_GATEWAY, POOL_LR_PC],
+            {"gw_1", TEST_MODULE_ID},
+            id="both-pools-fully-listed",
+        ),
+        pytest.param(
+            [POOL_GATEWAY, POOL_LR_PC],
+            [POOL_LR_PC],
+            {"gw_1", TEST_MODULE_ID},
+            id="gateway-missing-from-pool",
+        ),
+        pytest.param(
+            [POOL_GATEWAY, POOL_LR_PC],
+            ["gw_1", TEST_MODULE_ID],
+            {"gw_1", TEST_MODULE_ID},
+            id="pool-modules-not-populated",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_get_data_addresses_the_modules_of_its_own_pool(
+    user, pool, expected_modules
+):
+    """Commands never reach the module of another pool of the same account."""
+    if aioresponses is None:
+        pytest.skip("aioresponses not installed")
+
+    with aioresponses() as m:
+        _mock_module_lists(m, user=user, pool=pool)
+
+        async with aiohttp.ClientSession() as session:
+            client = _make_client(session)
+            data = await client.async_get_data()
+
+    assert set(data.modules) == expected_modules
+    assert client._pool_address == TEST_POOL_ADDRESS
+    assert client._device_short_id == "ABC"
+
+
+@pytest.mark.asyncio
+async def test_get_data_leaves_out_a_module_the_account_may_not_read():
+    """A refused module neither breaks the root sensors nor asks to sign in."""
+    if aioresponses is None:
+        pytest.skip("aioresponses not installed")
+
+    with aioresponses() as m:
+        _mock_module_lists(
+            m,
+            user=[POOL_GATEWAY],
+            pool=[POOL_GATEWAY, POOL_LR_PC],
+            inputs_response={"status": 403},
+        )
+
+        async with aiohttp.ClientSession() as session:
+            data = await _make_client(session).async_get_data()
+
+    assert list(data.modules) == ["gw_1"]
+    assert data.sensors["temperature"].value == TEST_SENSOR_ONLY_TEMP
+
+
+@pytest.mark.asyncio
+async def test_get_data_fails_when_a_pool_module_is_temporarily_unavailable():
+    """The refresh is retried rather than set up without its controls."""
+    if aioresponses is None:
+        pytest.skip("aioresponses not installed")
+
+    with aioresponses() as m:
+        _mock_module_lists(
+            m,
+            user=[POOL_GATEWAY],
+            pool=[POOL_GATEWAY, POOL_LR_PC],
+            inputs_response={"status": 500},
+        )
+
+        async with aiohttp.ClientSession() as session:
+            with pytest.raises(IndygoPoolApiClientCommunicationError):
+                await _make_client(session).async_get_data()
 
 
 @pytest.mark.asyncio
