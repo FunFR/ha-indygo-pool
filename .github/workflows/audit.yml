@@ -29,6 +29,23 @@ jobs:
           floor="$(uv run --no-project --with packaging python scripts/print_requires_python_floor.py)"
           echo "UV_PYTHON=${floor%.*}" >> "$GITHUB_ENV"
       - name: Scan dev dependencies for known vulnerabilities
+        env:
+          # Advisories on versions Home Assistant pins: only it can move them.
+          # The step fails once one is no longer reported, to get it removed.
+          KNOWN: >-
+            PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406
+            CVE-2026-137940
         run: |
           uv export --all-extras --all-groups --no-hashes --no-emit-project -o requirements-audit.txt
-          uv run --frozen pip-audit -r requirements-audit.txt --disable-pip --no-deps
+          audit() { uv run --frozen pip-audit -r requirements-audit.txt --disable-pip --no-deps "$@"; }
+          report="$(audit --format json || true)"
+          stale=0
+          ignore=()
+          for id in $KNOWN; do
+            ignore+=(--ignore-vuln "$id")
+            jq -e --arg id "$id" 'any(.dependencies[].vulns[]; .id == $id or any(.aliases[]; . == $id))' <<<"$report" >/dev/null && continue
+            echo "::error::$id is no longer reported: remove it from KNOWN in audit.yml"
+            stale=1
+          done
+          audit "${ignore[@]}"
+          exit "$stale"
