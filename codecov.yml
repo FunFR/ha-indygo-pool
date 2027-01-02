@@ -12,7 +12,5 @@ coverage:
         target: auto     # New code should match or exceed current coverage
         threshold: 0%
 
-comment:
-  layout: "reach, diff, flags, files"
-  behavior: default
-  require_changes: false  # Always post a comment for visibility initially
+# Coverage comments send mail and ask nothing: the status checks hold the threshold.
+comment: false
