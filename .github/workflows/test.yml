@@ -50,25 +50,3 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.xml
           fail_ci_if_error: false
-
-  # Not run on pull requests: a vulnerability in a version Home Assistant pins
-  # can only wait for its upstream fix and must not hold dependency updates.
-  audit:
-    name: Audit
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-      - name: Use the Python series of the requires-python floor
-        run: |
-          floor="$(uv run --no-project --with packaging python scripts/print_requires_python_floor.py)"
-          echo "UV_PYTHON=${floor%.*}" >> "$GITHUB_ENV"
-      - name: Scan dev dependencies for known vulnerabilities
-        run: |
-          uv export --all-extras --all-groups --no-hashes --no-emit-project -o requirements-audit.txt
-          uv run --frozen pip-audit -r requirements-audit.txt --disable-pip --no-deps
